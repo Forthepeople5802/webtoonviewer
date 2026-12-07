@@ -1,0 +1,66 @@
+{
+  "name": "webtoon-viewer",
+  "productName": "Webtoon Viewer",
+  "version": "0.1.0",
+  "description": "PC용 만화·웹툰·PDF·EPUB·TXT 뷰어",
+  "author": "Webtoon Viewer",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "icon": "electron tools/make-icon.js",
+    "dist": "electron-builder --win nsis portable",
+    "dist:dir": "electron-builder --win dir"
+  },
+  "build": {
+    "appId": "local.webtoonviewer.app",
+    "productName": "Webtoon Viewer",
+    "copyright": "Webtoon Viewer",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!node_modules/@napi-rs/**",
+      "!node_modules/pdfjs-dist/legacy/**",
+      "!node_modules/pdfjs-dist/web/**",
+      "!node_modules/pdfjs-dist/types/**",
+      "!node_modules/pdfjs-dist/image_decoders/**",
+      "!node_modules/**/*.map"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "build/icon.png",
+      "target": ["nsis", "portable"]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Webtoon Viewer",
+      "artifactName": "WebtoonViewer-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "WebtoonViewer-Portable-${version}.${ext}"
+    },
+    "fileAssociations": [
+      { "ext": "cbz", "name": "CBZ 만화", "description": "CBZ 만화 파일", "role": "Viewer" },
+      { "ext": "epub", "name": "EPUB 전자책", "description": "EPUB 전자책", "role": "Viewer" }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "epubjs": "^0.3.93",
+    "jszip": "^3.10.2",
+    "pdfjs-dist": "^6.5.438",
+    "yauzl": "^3.4.0"
+  }
+}

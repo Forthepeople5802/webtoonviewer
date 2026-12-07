@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>Webtoon Viewer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 최근 목록 (홈) -->
+  <section id="home">
+    <header class="home-head">
+      <div class="brand">Webtoon Viewer</div>
+      <div class="spacer"></div>
+      <input id="search" type="search" placeholder="제목 검색" autocomplete="off">
+      <button class="btn primary" id="openFile">파일 열기</button>
+      <button class="btn" id="openFolder">이미지 폴더 열기</button>
+    </header>
+    <nav class="tabs" id="tabs">
+      <button data-filter="all" class="on">전체</button>
+      <button data-filter="reading">읽는 중</button>
+      <button data-filter="done">완독</button>
+      <button data-filter="unread">안 읽음</button>
+    </nav>
+    <div id="recent" class="grid"></div>
+    <div id="empty" class="empty" hidden>
+      <div class="empty-big">ZIP · CBZ · PDF · EPUB · TXT 파일이나 이미지 폴더를<br>이 창에 끌어다 놓으세요</div>
+      <div class="empty-sub">또는 위의 <b>파일 열기</b>를 누르세요. 읽은 위치는 자동으로 저장됩니다.</div>
+    </div>
+  </section>
+
+  <!-- 뷰어 -->
+  <section id="viewer" hidden>
+    <div id="stage"></div>
+    <div id="progressLine"><div></div></div>
+
+    <header id="topbar" class="bar">
+      <button class="btn icon" id="back" title="목록으로 (Esc)">←</button>
+      <div id="title" class="title"></div>
+
+      <div class="group" data-show="paged">
+        <div class="seg" data-setting="mode">
+          <button data-value="comic" title="페이지 넘김 (M)">만화</button>
+          <button data-value="webtoon" title="세로 스크롤 (M)">웹툰</button>
+        </div>
+      </div>
+
+      <div class="group" data-show="comic">
+        <div class="seg" data-setting="comic.spread">
+          <button data-value="single" title="한 쪽 보기 (D)">1쪽</button>
+          <button data-value="double" title="두 쪽 보기 (D)">2쪽</button>
+        </div>
+        <div class="seg" data-setting="comic.direction">
+          <button data-value="ltr" title="왼쪽→오른쪽 (R)">좌→우</button>
+          <button data-value="rtl" title="오른쪽→왼쪽, 일본 만화 (R)">우→좌</button>
+        </div>
+        <select data-setting="comic.fit" title="맞춤 (W)">
+          <option value="fit">화면 맞춤</option>
+          <option value="width">너비 맞춤</option>
+          <option value="original">원본 크기</option>
+        </select>
+        <label class="check" title="두 쪽 보기에서 첫 쪽(표지)을 따로 표시"><input type="checkbox" data-setting="comic.coverAlone">표지 단독</label>
+      </div>
+
+      <div class="group" data-show="webtoon">
+        <span class="lbl">폭</span>
+        <button class="btn sm" data-step="webtoon.width:-40" title="좁게 (-)">−</button>
+        <span class="val" data-val="webtoon.width"></span>
+        <button class="btn sm" data-step="webtoon.width:40" title="넓게 (+)">+</button>
+        <button class="btn sm" data-action="fitWidth" title="창 너비에 맞춤">창맞춤</button>
+        <label class="check"><input type="checkbox" data-setting="webtoon.gap" data-on="12" data-off="0">간격</label>
+        <button class="btn sm" id="autoBtn" title="자동 스크롤 (A)">▶ 자동</button>
+        <button class="btn sm" data-step="webtoon.autoSpeed:-30" title="느리게">−</button>
+        <span class="val" data-val="webtoon.autoSpeed"></span>
+        <button class="btn sm" data-step="webtoon.autoSpeed:30" title="빠르게">+</button>
+      </div>
+
+      <div class="group" data-show="text">
+        <span class="lbl">글자</span>
+        <button class="btn sm" data-step="text.fontSize:-1" title="작게 (-)">−</button>
+        <span class="val" data-val="text.fontSize"></span>
+        <button class="btn sm" data-step="text.fontSize:1" title="크게 (+)">+</button>
+        <span class="lbl">줄간격</span>
+        <button class="btn sm" data-step="text.lineHeight:-0.1">−</button>
+        <span class="val" data-val="text.lineHeight"></span>
+        <button class="btn sm" data-step="text.lineHeight:0.1">+</button>
+        <span class="lbl" data-show="txt">폭</span>
+        <button class="btn sm" data-show="txt" data-step="text.width:-60">−</button>
+        <span class="val" data-show="txt" data-val="text.width"></span>
+        <button class="btn sm" data-show="txt" data-step="text.width:60">+</button>
+        <select data-setting="text.theme" title="테마">
+          <option value="dark">어두운</option>
+          <option value="light">밝은</option>
+          <option value="sepia">세피아</option>
+          <option value="black">검정</option>
+        </select>
+        <select data-setting="text.font" title="글꼴">
+          <option value="sans">맑은 고딕</option>
+          <option value="serif">바탕</option>
+          <option value="nanum">나눔고딕</option>
+          <option value="myeongjo">나눔명조</option>
+        </select>
+        <div class="seg" data-show="epub" data-setting="epub.flow">
+          <button data-value="paginated">쪽 넘김</button>
+          <button data-value="scrolled">스크롤</button>
+        </div>
+      </div>
+
+      <div class="spacer"></div>
+      <button class="btn" id="prevEp" title="이전 화 (Ctrl+←, [)">◀ 이전 화</button>
+      <button class="btn" id="nextEp" title="다음 화 (Ctrl+→, ])">다음 화 ▶</button>
+      <button class="btn icon" id="fullscreen" title="전체 화면 (F, F11)">⛶</button>
+      <button class="btn icon" id="helpBtn" title="단축키 (?)">?</button>
+    </header>
+
+    <footer id="bottombar" class="bar">
+      <span id="pageLabel" class="page-label"></span>
+      <input type="range" id="slider" min="0" max="1000" value="0">
+      <select id="episodes" hidden title="압축파일 안의 회차"></select>
+      <select id="chapters" hidden title="회차 폴더 / 목차"></select>
+      <span id="statusChip" class="chip"></span>
+    </footer>
+  </section>
+
+  <div id="dropOverlay"><div>여기에 놓아서 열기</div></div>
+  <div id="loading" hidden><div class="spinner"></div><div id="loadingText">불러오는 중…</div></div>
+  <div id="toast"></div>
+
+  <div id="help" hidden>
+    <div class="help-box">
+      <h2>단축키</h2>
+      <table>
+        <tr><th colspan="2">공통</th></tr>
+        <tr><td>Ctrl+O</td><td>파일 열기</td></tr>
+        <tr><td>F / F11 / Enter</td><td>전체 화면</td></tr>
+        <tr><td>Esc</td><td>전체 화면 해제 → 목록으로</td></tr>
+        <tr><td>Ctrl+← / Ctrl+→, [ / ]</td><td>이전 화 / 다음 화 (같은 폴더)</td></tr>
+        <tr><td>M</td><td>만화 ↔ 웹툰 보기 전환</td></tr>
+        <tr><td>Home / End</td><td>처음 / 끝</td></tr>
+        <tr><th colspan="2">만화</th></tr>
+        <tr><td>← → / 휠 / 화면 좌우 클릭</td><td>쪽 넘김 (우→좌 모드에선 반대)</td></tr>
+        <tr><td>Shift + ← →</td><td>한 쪽씩 이동 (두 쪽 보기 짝 맞추기)</td></tr>
+        <tr><td>Space / PgDn / ↓</td><td>아래로 스크롤 후 다음 쪽</td></tr>
+        <tr><td>D · R · W</td><td>1쪽/2쪽 · 넘김 방향 · 맞춤 방식</td></tr>
+        <tr><th colspan="2">웹툰</th></tr>
+        <tr><td>↓ ↑ / 휠</td><td>조금씩 스크롤</td></tr>
+        <tr><td>Space / PgDn / →</td><td>한 화면 아래로 (Shift+Space 위로)</td></tr>
+        <tr><td>+ / −</td><td>폭 넓게 / 좁게</td></tr>
+        <tr><td>A</td><td>자동 스크롤 켜기/끄기</td></tr>
+        <tr><th colspan="2">TXT · EPUB</th></tr>
+        <tr><td>Space / → / PgDn</td><td>다음 쪽(화면)</td></tr>
+        <tr><td>+ / −</td><td>글자 크기</td></tr>
+      </table>
+      <div class="help-foot">아무 곳이나 누르면 닫힙니다</div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
