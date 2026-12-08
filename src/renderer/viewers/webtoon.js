@@ -44,7 +44,7 @@ export class WebtoonViewer {
       if (this.raf) return;
       this.raf = requestAnimationFrame(() => { this.raf = 0; this.emit(); });
     };
-    this.stopRestore = () => { this.restoreTarget = null; this.anim = null; this.stopHold(); };
+    this.stopRestore = () => { this.restoreTarget = null; this.stopMotion(); };
     this.keyUp = (e) => this.onKeyUp(e);
     this.blurStop = () => this.stopHold();
     window.addEventListener('keyup', this.keyUp);
@@ -192,75 +192,85 @@ export class WebtoonViewer {
     this.ctx.onAuto?.(this.auto);
     if (!this.auto) return;
     let last = performance.now();
-    let carry = 0;
+    let pos = this.el.scrollTop;
+    let set = pos;
     const tick = (now) => {
       if (!this.auto) return;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      carry += this.s.autoSpeed * dt;
-      const px = Math.floor(carry);
-      carry -= px;
-      if (px) this.el.scrollTop += px;
+      if (Math.abs(this.el.scrollTop - set) > 1.5) pos += this.el.scrollTop - set; // 휠 등 바깥 이동 반영
+      pos += this.s.autoSpeed * dt; // 소수점 위치를 유지해 느린 속도에서도 매끄럽게
+      this.el.scrollTop = pos;
+      set = this.el.scrollTop;
       if (this.el.scrollTop + this.el.clientHeight >= this.el.scrollHeight - 1) { this.toggleAuto(false); return; }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   }
 
-  // ───── 키보드 스크롤 ─────
-  // 한 번 누르면: 부드럽게 한 칸 이동 (빠르게 연타하면 목표 지점이 누적되어 끊김 없이 이어짐)
-  // 꾹 누르면: 0.3초 뒤부터 연속 스크롤, 누르고 있는 동안 조금씩 빨라짐, 떼면 즉시 멈춤
-  stepScroll(delta) {
-    const max = this.el.scrollHeight - this.el.clientHeight;
-    const base = this.anim ? this.anim.to : this.el.scrollTop;
-    const to = Math.min(max, Math.max(0, base + delta));
-    this.anim = { from: this.el.scrollTop, to, start: performance.now(), dur: 200 };
-    if (this.animRaf) return;
+  // ───── 키보드 스크롤 (부드러운 움직임) ─────
+  // 목표 위치(target)를 정해 두고, 실제 위치가 스프링처럼 목표를 따라감.
+  //  · 한 번 누르면: 목표가 한 칸 앞으로 → 천천히 출발해 미끄러지듯 이동하고 서서히 멈춤
+  //  · 꾹 누르면: 목표가 계속 앞으로 움직이고 점점 빨라짐 → 떼면 감속하며 멈춤
+  // 휠이나 이미지 로딩으로 위치가 바뀌어도 그만큼 같이 옮겨서 튀지 않음
+  motion() {
+    if (this.mo) return this.mo;
+    const mo = { pos: this.el.scrollTop, vel: 0, target: this.el.scrollTop, set: this.el.scrollTop, last: performance.now() };
+    this.mo = mo;
+    const K = 9; // 클수록 빠릿하게, 작을수록 느긋하게 따라감
     const tick = (now) => {
-      const a = this.anim;
-      if (!a) { this.animRaf = 0; return; }
-      const t = Math.min(1, (now - a.start) / a.dur);
-      const ease = 1 - (1 - t) ** 3;
-      this.el.scrollTop = a.from + (a.to - a.from) * ease;
-      if (t >= 1) { this.anim = null; this.animRaf = 0; return; }
-      this.animRaf = requestAnimationFrame(tick);
+      if (this.mo !== mo) return;
+      const el = this.el;
+      const dt = Math.min(0.05, (now - mo.last) / 1000);
+      mo.last = now;
+      const ext = el.scrollTop - mo.set;
+      if (Math.abs(ext) > 1.5) { mo.pos += ext; mo.target += ext; }
+      const h = this.hold;
+      if (h && now >= h.startAt) {
+        const scr = el.clientHeight;
+        const ramp = Math.min(1, (now - h.startAt) / 2500); // 2.5초에 걸쳐 최고 속도까지
+        const prof = (h.v0 + (h.v1 - h.v0) * ramp * ramp) * scr;
+        if (h.vStart == null) {
+          // 연속 스크롤로 넘어가는 순간: 지금 속도 그대로 이어받아 멈칫하거나 튀지 않게
+          h.vStart = Math.max(0, mo.vel * h.dir);
+          mo.target = mo.pos + h.dir * 2 * Math.max(h.vStart, prof) / K;
+        }
+        const extra = Math.max(0, h.vStart - h.v0 * scr) * Math.exp(-(now - h.startAt) / 500);
+        mo.target += h.dir * (prof + extra) * dt;
+      }
+      const max = el.scrollHeight - el.clientHeight;
+      mo.target = Math.min(max, Math.max(0, mo.target));
+      for (let rem = dt; rem > 0; rem -= 0.004) {
+        const s = Math.min(rem, 0.004);
+        mo.vel += (K * K * (mo.target - mo.pos) - 2 * K * mo.vel) * s;
+        mo.pos += mo.vel * s;
+      }
+      mo.pos = Math.min(max, Math.max(0, mo.pos));
+      el.scrollTop = mo.pos;
+      mo.set = el.scrollTop;
+      if (!h && Math.abs(mo.target - mo.pos) < 0.5 && Math.abs(mo.vel) < 10) {
+        el.scrollTop = mo.target;
+        this.mo = null;
+        return;
+      }
+      requestAnimationFrame(tick);
     };
-    this.animRaf = requestAnimationFrame(tick);
+    requestAnimationFrame(tick);
+    return mo;
   }
 
-  // kind: 'page'(스페이스·→·PageDown) / 'line'(↓)  — 속도는 화면 높이 기준(초당 몇 화면)
-  startHold(code, dir, kind) {
-    this.stopHold();
-    const h = { code, dir, kind, carry: 0, t0: 0, last: 0 };
-    this.hold = h;
-    h.timer = setTimeout(() => {
-      if (this.hold !== h) return;
-      this.anim = null; // 탭 애니메이션을 넘겨받아 현재 위치에서 이어서 스크롤
-      h.t0 = h.last = performance.now();
-      const [v0, v1] = kind === 'page' ? [1.0, 3.5] : [0.45, 1.8];
-      const tick = (now) => {
-        if (this.hold !== h) return;
-        const dt = Math.min(0.05, (now - h.last) / 1000);
-        h.last = now;
-        const ramp = Math.min(1, (now - h.t0) / 2500); // 2.5초에 걸쳐 최고 속도까지
-        const v = (v0 + (v1 - v0) * ramp * ramp) * this.el.clientHeight;
-        h.carry += v * dt * h.dir;
-        const px = Math.trunc(h.carry);
-        h.carry -= px;
-        if (px) this.el.scrollTop += px;
-        h.raf = requestAnimationFrame(tick);
-      };
-      h.raf = requestAnimationFrame(tick);
-    }, 300);
-  }
-
-  stopHold() {
-    const h = this.hold;
-    if (!h) return;
-    clearTimeout(h.timer);
-    cancelAnimationFrame(h.raf);
+  stopMotion() {
+    this.mo = null;
     this.hold = null;
   }
+
+  // kind: 'page'(스페이스·→·PageDown) / 'line'(↓)  — 속도는 초당 몇 화면
+  startHold(code, dir, kind) {
+    const [v0, v1] = kind === 'page' ? [1.2, 3.5] : [0.5, 1.8];
+    this.hold = { code, dir, v0, v1, startAt: performance.now() + 200 };
+  }
+
+  stopHold() { this.hold = null; }
 
   onKeyUp(e) {
     if (this.hold && (e.code === this.hold.code || e.key === 'Shift')) this.stopHold();
@@ -268,7 +278,8 @@ export class WebtoonViewer {
 
   scrollKey(e, dir, kind) {
     if (e.repeat) return true; // OS 키 반복은 무시하고 자체 연속 스크롤로 처리
-    this.stepScroll(dir * (kind === 'page' ? this.el.clientHeight * 0.88 : 140));
+    const mo = this.motion();
+    mo.target += dir * (kind === 'page' ? this.el.clientHeight * 0.88 : 160);
     this.startHold(e.code, dir, kind);
     return true;
   }
@@ -281,8 +292,8 @@ export class WebtoonViewer {
       case 'PageDown': case 'ArrowRight': return this.scrollKey(e, 1, 'page');
       case 'PageUp': case 'ArrowLeft': return this.scrollKey(e, -1, 'page');
       case ' ': return this.scrollKey(e, e.shiftKey ? -1 : 1, 'page');
-      case 'Home': this.anim = null; this.el.scrollTop = 0; return true;
-      case 'End': this.anim = null; this.el.scrollTop = this.el.scrollHeight; return true;
+      case 'Home': this.stopMotion(); this.el.scrollTop = 0; return true;
+      case 'End': this.stopMotion(); this.el.scrollTop = this.el.scrollHeight; return true;
       case 'a': case 'A': this.toggleAuto(); return true;
       default: return false;
     }
@@ -290,8 +301,7 @@ export class WebtoonViewer {
 
   destroy() {
     this.auto = false;
-    this.stopHold();
-    this.anim = null;
+    this.stopMotion();
     window.removeEventListener('keyup', this.keyUp);
     window.removeEventListener('blur', this.blurStop);
     this.loadObs.disconnect();
