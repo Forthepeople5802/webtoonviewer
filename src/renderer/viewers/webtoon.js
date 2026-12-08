@@ -44,7 +44,11 @@ export class WebtoonViewer {
       if (this.raf) return;
       this.raf = requestAnimationFrame(() => { this.raf = 0; this.emit(); });
     };
-    this.stopRestore = () => { this.restoreTarget = null; };
+    this.stopRestore = () => { this.restoreTarget = null; this.anim = null; this.stopHold(); };
+    this.keyUp = (e) => this.onKeyUp(e);
+    this.blurStop = () => this.stopHold();
+    window.addEventListener('keyup', this.keyUp);
+    window.addEventListener('blur', this.blurStop);
     this.el.addEventListener('scroll', this.onScroll, { passive: true });
     this.el.addEventListener('wheel', this.stopRestore, { passive: true });
     this.el.addEventListener('mousedown', this.stopRestore);
@@ -203,20 +207,82 @@ export class WebtoonViewer {
     requestAnimationFrame(tick);
   }
 
-  pageScroll(dir) {
-    this.el.scrollBy({ top: dir * this.el.clientHeight * 0.88, behavior: 'smooth' });
+  // ───── 키보드 스크롤 ─────
+  // 한 번 누르면: 부드럽게 한 칸 이동 (빠르게 연타하면 목표 지점이 누적되어 끊김 없이 이어짐)
+  // 꾹 누르면: 0.3초 뒤부터 연속 스크롤, 누르고 있는 동안 조금씩 빨라짐, 떼면 즉시 멈춤
+  stepScroll(delta) {
+    const max = this.el.scrollHeight - this.el.clientHeight;
+    const base = this.anim ? this.anim.to : this.el.scrollTop;
+    const to = Math.min(max, Math.max(0, base + delta));
+    this.anim = { from: this.el.scrollTop, to, start: performance.now(), dur: 200 };
+    if (this.animRaf) return;
+    const tick = (now) => {
+      const a = this.anim;
+      if (!a) { this.animRaf = 0; return; }
+      const t = Math.min(1, (now - a.start) / a.dur);
+      const ease = 1 - (1 - t) ** 3;
+      this.el.scrollTop = a.from + (a.to - a.from) * ease;
+      if (t >= 1) { this.anim = null; this.animRaf = 0; return; }
+      this.animRaf = requestAnimationFrame(tick);
+    };
+    this.animRaf = requestAnimationFrame(tick);
+  }
+
+  // kind: 'page'(스페이스·→·PageDown) / 'line'(↓)  — 속도는 화면 높이 기준(초당 몇 화면)
+  startHold(code, dir, kind) {
+    this.stopHold();
+    const h = { code, dir, kind, carry: 0, t0: 0, last: 0 };
+    this.hold = h;
+    h.timer = setTimeout(() => {
+      if (this.hold !== h) return;
+      this.anim = null; // 탭 애니메이션을 넘겨받아 현재 위치에서 이어서 스크롤
+      h.t0 = h.last = performance.now();
+      const [v0, v1] = kind === 'page' ? [1.0, 3.5] : [0.45, 1.8];
+      const tick = (now) => {
+        if (this.hold !== h) return;
+        const dt = Math.min(0.05, (now - h.last) / 1000);
+        h.last = now;
+        const ramp = Math.min(1, (now - h.t0) / 2500); // 2.5초에 걸쳐 최고 속도까지
+        const v = (v0 + (v1 - v0) * ramp * ramp) * this.el.clientHeight;
+        h.carry += v * dt * h.dir;
+        const px = Math.trunc(h.carry);
+        h.carry -= px;
+        if (px) this.el.scrollTop += px;
+        h.raf = requestAnimationFrame(tick);
+      };
+      h.raf = requestAnimationFrame(tick);
+    }, 300);
+  }
+
+  stopHold() {
+    const h = this.hold;
+    if (!h) return;
+    clearTimeout(h.timer);
+    cancelAnimationFrame(h.raf);
+    this.hold = null;
+  }
+
+  onKeyUp(e) {
+    if (this.hold && (e.code === this.hold.code || e.key === 'Shift')) this.stopHold();
+  }
+
+  scrollKey(e, dir, kind) {
+    if (e.repeat) return true; // OS 키 반복은 무시하고 자체 연속 스크롤로 처리
+    this.stepScroll(dir * (kind === 'page' ? this.el.clientHeight * 0.88 : 140));
+    this.startHold(e.code, dir, kind);
+    return true;
   }
 
   handleKey(e) {
     this.restoreTarget = null;
     switch (e.key) {
-      case 'ArrowDown': case 'j': this.el.scrollBy({ top: 140 }); return true;
-      case 'ArrowUp': case 'k': this.el.scrollBy({ top: -140 }); return true;
-      case 'PageDown': case 'ArrowRight': this.pageScroll(1); return true;
-      case 'PageUp': case 'ArrowLeft': this.pageScroll(-1); return true;
-      case ' ': this.pageScroll(e.shiftKey ? -1 : 1); return true;
-      case 'Home': this.el.scrollTop = 0; return true;
-      case 'End': this.el.scrollTop = this.el.scrollHeight; return true;
+      case 'ArrowDown': case 'j': return this.scrollKey(e, 1, 'line');
+      case 'ArrowUp': case 'k': return this.scrollKey(e, -1, 'line');
+      case 'PageDown': case 'ArrowRight': return this.scrollKey(e, 1, 'page');
+      case 'PageUp': case 'ArrowLeft': return this.scrollKey(e, -1, 'page');
+      case ' ': return this.scrollKey(e, e.shiftKey ? -1 : 1, 'page');
+      case 'Home': this.anim = null; this.el.scrollTop = 0; return true;
+      case 'End': this.anim = null; this.el.scrollTop = this.el.scrollHeight; return true;
       case 'a': case 'A': this.toggleAuto(); return true;
       default: return false;
     }
@@ -224,6 +290,10 @@ export class WebtoonViewer {
 
   destroy() {
     this.auto = false;
+    this.stopHold();
+    this.anim = null;
+    window.removeEventListener('keyup', this.keyUp);
+    window.removeEventListener('blur', this.blurStop);
     this.loadObs.disconnect();
     this.unloadObs.disconnect();
     for (const i of this.loaded) this.source.unmount(this.pages[i]);

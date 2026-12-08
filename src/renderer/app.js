@@ -330,11 +330,13 @@ window.addEventListener('beforeunload', () => saveNow(cur, true));
 
 // ───────── 이전/다음 화 ─────────
 let edgeArm = null;
+let keyRepeating = false; // 키를 꾹 누르고 있는 중이면 '한 번 더 누르기'로 치지 않음
 function onEdge(dir, immediate = false) {
   if (!cur) return;
   const target = cur.siblings[dir];
-  if (!target) { toast(dir === 'next' ? '마지막 쪽입니다 (다음 화 없음)' : '첫 쪽입니다'); return; }
+  if (!target) { if (!keyRepeating) toast(dir === 'next' ? '마지막 쪽입니다 (다음 화 없음)' : '첫 쪽입니다'); return; }
   const now = Date.now();
+  if (!immediate && keyRepeating) { if (edgeArm?.dir === dir) return; }
   if (immediate || (edgeArm && edgeArm.dir === dir && now - edgeArm.at < 2500)) {
     edgeArm = null;
     openPath(target, { fromStart: dir === 'next' && statusOf(state.books[target] || {}) === 'done' });
@@ -508,6 +510,7 @@ $$('.bar').forEach((b) => b.addEventListener('mouseleave', () => showUI(1200)));
 
 // ───────── 키보드 ─────────
 function onKey(e) {
+  keyRepeating = !!e.repeat;
   if (!$('#help').hidden) { if (e.key === 'Escape' || e.key === '?') $('#help').hidden = true; e.preventDefault?.(); return; }
   const tag = (e.target?.tagName || '').toLowerCase();
   if (tag === 'input' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
@@ -544,6 +547,7 @@ function onKey(e) {
   if (handled) e.preventDefault?.();
 }
 document.addEventListener('keydown', onKey);
+document.addEventListener('keyup', () => { keyRepeating = false; });
 
 // ───────── 끌어다 놓기 ─────────
 let dragDepth = 0;

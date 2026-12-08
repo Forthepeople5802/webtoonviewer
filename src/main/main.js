@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog, protocol, net, nativeImage } = require('electron');
 const path = require('path');
+const os = require('os');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { BookManager, getSiblings, cleanupTemp, MIME } = require('./archive');
@@ -183,6 +184,9 @@ function registerIpc() {
   ipcMain.handle('initial-path', () => { const p = pendingOpen; pendingOpen = null; return p; });
   ipcMain.handle('exists', (_e, p) => fs.existsSync(p));
 }
+
+// 테스트 캡처 모드는 사용자의 실행 중인 창·기록과 섞이지 않게 별도 프로필로 실행
+if (process.env.WV_SHOT) app.setPath('userData', path.join(os.tmpdir(), 'webtoon-viewer-test'));
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
